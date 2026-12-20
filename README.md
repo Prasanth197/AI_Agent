@@ -93,7 +93,7 @@ The current Phase 1 scaffold is intentionally smaller and will grow with each ph
 
 1. **Architecture and environment (now):** repository scaffold, configuration, local PostgreSQL, health endpoint, setup instructions.
 2. **Resume parser/Profile Agent (in progress):** secure PDF/DOCX intake, extraction with provenance, user confirmation, persisted profile.
-3. **Job Search Agent:** provider interfaces and one permitted source, deduplication and job persistence.
+3. **Job Search Agent (in progress):** public Greenhouse and Lever feed adapters, deduplication and per-user job persistence.
 4. **Analysis and matching:** typed requirement extraction, transparent evidence-based score and gap explanation.
 5. **Resume Builder:** verified-fact selection, ATS-conscious DOCX/PDF templates and artifact review.
 6. **Cover letters:** grounded, editable, job-specific drafts.
@@ -114,7 +114,7 @@ Before adopting exact patch releases, verify the selected versions together in t
 
 ## Phase 1: local environment
 
-Requirements: Git, Docker Desktop with Compose, Python 3.12, and `uv`. Docker Compose provides PostgreSQL locally; no OpenAI key is needed for this phase.
+Requirements: Git, Docker Desktop with Compose, Python 3.12, and `uv`. On Windows, install `uv` from PowerShell with `winget install --id astral-sh.uv -e`, then close and reopen PowerShell so its updated PATH is loaded. Confirm with `uv --version`. The official standalone installer is also documented at [Astral's uv installation guide](https://docs.astral.sh/uv/getting-started/installation/). Docker Compose provides PostgreSQL locally; no OpenAI key is needed for this phase.
 
 From the repository root:
 
@@ -158,3 +158,33 @@ uv run uvicorn job_agent.main:app --reload
 Register with `POST /api/v1/auth/register` using JSON such as `{"email":"you@example.com","password":"a-long-unique-password"}`. Request a bearer token from `POST /api/v1/auth/token` as form data (`username` is the email, plus `password`). In `/docs`, click **Authorize** and enter the token. Upload a PDF or DOCX to `POST /api/v1/profiles/me/resume`. Review the returned draft and save corrected facts with `PUT /api/v1/profiles/me`; `GET /api/v1/profiles/me` returns the saved profile. All three profile routes require a bearer token. Uploads are limited to 8 MB by default and PDFs to 50 pages; scanned PDFs are not OCR'd in this phase.
 
 Tests are under `backend/tests`. Run them from `backend` with `uv run pytest`. This phase creates the `users` and `user_profiles` tables through an Alembic migration; the normalized education, skills, experience, projects, and certifications tables will be introduced when those records need independent querying.
+
+## Phase 3: permitted job discovery
+
+The Job Search Agent now supports the public Greenhouse Job Board API and Lever Postings API. Both providers expose published jobs for a specific company board; neither is a universal job search endpoint. Greenhouse's public GET API accepts a board token and returns published jobs. Lever's public Postings API returns a company's published postings and does not provide full-text search. The system therefore searches only company board tokens you configure, then applies your keyword/location filters locally. ([Greenhouse Job Board API](https://docs.greenhouse.io/job-board), [Lever Postings API](https://github.com/lever/postings-api))
+
+The `job_sources` table stores each user's provider, board token, company label, and optional Lever region. The `jobs` table stores normalized results with a per-user provider/job ID uniqueness key; repeat searches update existing records rather than duplicating them. Requests use fixed provider hostnames, bounded concurrency/timeouts and a 500-job cap per board. Failed board requests are returned as per-source errors so successful providers still return results. Searching does not submit applications.
+
+In Swagger, authenticate, then configure a company board using `POST /api/v1/job-sources`:
+
+```json
+{
+  "provider": "greenhouse",
+  "board_token": "acme",
+  "company_name": "Acme"
+}
+```
+
+For Lever, use the site's slug from its hosted careers URL (for example, `jobs.lever.co/acme` means `acme`); set `region` to `eu` for `jobs.eu.lever.co` boards. Then call `POST /api/v1/jobs/search`:
+
+```json
+{
+  "query": "python backend",
+  "location": "remote",
+  "limit": 25
+}
+```
+
+`query` terms are all required and are matched case-insensitively against the normalized title, company, location, and description. The location filter checks the normalized location string. `GET /api/v1/jobs` lists this account's saved jobs; `GET /api/v1/job-sources` lists configured boards. `DELETE /api/v1/job-sources/{source_id}` removes that board and its associated discovered jobs. Configure at most 20 boards per account. A scheduled scan and global cross-company board directory are not included in this phase.
+
+Apply the new migration with `uv run alembic upgrade head` from `backend` before using job source endpoints. The test suite includes adapter normalization and mocked public API response tests; run it with `uv run pytest`.

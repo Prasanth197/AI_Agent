@@ -1,0 +1,22 @@
+:root {
+  font-family: 'Aptos', 'Segoe UI', sans-serif;
+  color: #1a2432;
+  background: #eef1f4;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --ink: #1a2432;
+  --muted: #687386;
+  --line: #dde3e8;
+  --green: #196b50;
+  --green-dark: #155740;
+  --green-soft: #e7f1ec;
+  --paper: #ffffff;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input, textarea, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+#root { min-height: 100vh; }
